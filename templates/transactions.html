@@ -1,0 +1,531 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TechCorp Bank — Transactions</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="{{ url_for('static', filename='css/bank.css') }}" rel="stylesheet">
+</head>
+<body>
+
+<nav class="app-navbar">
+    <a href="/" class="app-brand">
+        <div class="app-brand-icon"><i class="bi bi-bank2"></i></div>
+        <span class="app-brand-name">TechCorp <span>Bank</span></span>
+    </a>
+    <div class="app-nav-links">
+        <a href="{{ url_for('dashboard') }}" class="app-nav-link">
+            <i class="bi bi-speedometer2"></i>Dashboard</a>
+        <a href="{{ url_for('transfer') }}" class="app-nav-link">
+            <i class="bi bi-send"></i>Transfer</a>
+        <a href="{{ url_for('transactions') }}" class="app-nav-link active">
+            <i class="bi bi-list-ul"></i>Transactions</a>
+        <a href="{{ url_for('cards') }}" class="app-nav-link">
+            <i class="bi bi-credit-card"></i>Cards</a>
+        <a href="{{ url_for('support') }}" class="app-nav-link">
+            <i class="bi bi-headset"></i>Support</a>
+    </div>
+    <div class="app-user-menu">
+        <div class="app-avatar">{{ account.name[0] }}</div>
+        <div class="app-user-info">
+            <div class="app-user-name">{{ account.name.split()[0] }}</div>
+            <div class="app-user-role">{{ account.account_type }}</div>
+        </div>
+        <a href="{{ url_for('logout') }}" class="app-logout">
+            <i class="bi bi-box-arrow-right"></i>Logout</a>
+    </div>
+</nav>
+
+<div style="background:var(--gray-100);
+            min-height:calc(100vh - 64px); padding:32px;">
+<div style="max-width:1200px; margin:0 auto;">
+
+    <!-- Flash messages -->
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+            {% for category, message in messages %}
+            <div class="app-alert {{ category }}"
+                 style="margin-bottom:12px;">
+                {% if category == 'success' %}
+                    <i class="bi bi-check-circle-fill"></i>
+                {% elif category == 'danger' %}
+                    <i class="bi bi-exclamation-circle-fill"></i>
+                {% elif category == 'warning' %}
+                    <i class="bi bi-exclamation-triangle-fill"></i>
+                {% else %}
+                    <i class="bi bi-info-circle-fill"></i>
+                {% endif %}
+                <span>{{ message }}</span>
+            </div>
+            {% endfor %}
+        {% endif %}
+    {% endwith %}
+
+    <!-- Pending notice -->
+    {% if pending_review_txns %}
+    <div style="background:rgba(210,153,34,0.06);
+                border:1.5px solid rgba(210,153,34,0.3);
+                border-radius:12px;
+                padding:16px 20px;
+                margin-bottom:20px;
+                display:flex;
+                align-items:center;
+                gap:14px;">
+        <i class="bi bi-hourglass-split"
+           style="font-size:22px; color:var(--warning);
+                  flex-shrink:0;"></i>
+        <div style="flex:1;">
+            <div style="font-size:14px; font-weight:700;
+                        color:var(--text-primary); margin-bottom:2px;">
+                {{ pending_review_txns|length }}
+                transaction(s) under security review
+            </div>
+            <div style="font-size:12px; color:var(--text-secondary);">
+                The SecureWatch team is reviewing your large transfer(s).
+            </div>
+        </div>
+        <a href="{{ url_for('transactions') }}"
+           class="btn-primary"
+           style="padding:8px 16px; font-size:13px;
+                  white-space:nowrap;">
+            <i class="bi bi-arrow-clockwise me-1"></i>
+            Refresh Status
+        </a>
+    </div>
+    {% endif %}
+
+    <div class="page-title">Transaction History</div>
+    <div class="page-subtitle">
+        All transactions for account {{ account.account_number }}
+    </div>
+
+    <!-- Stats -->
+    <div class="stats-row" style="margin-bottom:24px;">
+        <div class="stat-card-app">
+            <div class="stat-card-icon blue">
+                <i class="bi bi-receipt"></i>
+            </div>
+            <div>
+                <div class="stat-card-value">
+                    {{ transactions|length }}
+                </div>
+                <div class="stat-card-label">
+                    Total Transactions
+                </div>
+            </div>
+        </div>
+        <div class="stat-card-app">
+            <div class="stat-card-icon green">
+                <i class="bi bi-arrow-down-circle-fill"></i>
+            </div>
+            <div>
+                <div class="stat-card-value"
+                     style="color:var(--success);">
+                    FCFA{{ "%.2f"|format(
+                        transactions
+                        |selectattr('type','equalto','credit')
+                        |sum(attribute='amount')) }}
+                </div>
+                <div class="stat-card-label">Total Credits</div>
+            </div>
+        </div>
+        <div class="stat-card-app">
+            <div class="stat-card-icon red">
+                <i class="bi bi-arrow-up-circle-fill"></i>
+            </div>
+            <div>
+                <div class="stat-card-value"
+                     style="color:var(--danger);">
+                    FACFA{{ "%.2f"|format(
+                        transactions
+                        |selectattr('type','equalto','debit')
+                        |sum(attribute='amount')) }}
+                </div>
+                <div class="stat-card-label">Total Debits</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Transactions table -->
+    <div class="data-card">
+        <div class="data-card-header">
+            <div class="data-card-title">
+                <i class="bi bi-list-ul"></i>
+                All Transactions
+            </div>
+            <span style="font-size:12px;
+                         color:var(--text-secondary);
+                         font-weight:400;">
+                {{ transactions|length }} record(s)
+            </span>
+        </div>
+
+        {% if transactions %}
+        <div style="overflow-x:auto;">
+            <table class="app-table">
+                <thead>
+                    <tr>
+                        <th>Reference</th>
+                        <th>Description</th>
+                        <th>Type</th>
+                        <th>Amount</th>
+                        <th>Date</th>
+                        <th>Status</th>
+                        <th>Document Upload</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for tx in transactions %}
+                    {% set tx_ref = tx.get('tx_ref') or '' %}
+                    {% set sw     = pending_statuses.get(tx_ref, {}) %}
+                    {% set sw_status = sw.get('status', tx.status)
+                                       if tx_ref else tx.status %}
+
+                    <tr>
+                        <!-- Reference -->
+                        <td>
+                            <span style="font-family:monospace;
+                                         font-size:12px;
+                                         color:var(--blue-light);
+                                         background:rgba(37,99,235,0.06);
+                                         padding:3px 8px;
+                                         border-radius:6px;">
+                                {{ tx.id }}
+                            </span>
+                        </td>
+
+                        <!-- Description -->
+                        <td style="font-weight:500;
+                                   color:var(--text-primary);
+                                   max-width:200px;">
+                            {{ tx.description }}
+                        </td>
+
+                        <!-- Type -->
+                        <td>
+                            {% if tx.type == 'credit' %}
+                                <span class="badge badge-credit">
+                                    <i class="bi bi-arrow-down me-1"></i>
+                                    Credit
+                                </span>
+                            {% else %}
+                                <span class="badge badge-debit">
+                                    <i class="bi bi-arrow-up me-1"></i>
+                                    Debit
+                                </span>
+                            {% endif %}
+                        </td>
+
+                        <!-- Amount -->
+                        <td>
+                            <span style="font-weight:700;
+                                         font-size:14px;
+                                         color:{% if tx.type == 'credit' %}
+                                             var(--success)
+                                         {% else %}
+                                             var(--danger)
+                                         {% endif %};">
+                                {% if tx.type == 'credit' %}
+                                    +
+                                {% else %}
+                                    −
+                                {% endif %}
+                                FCFA{{ "%.2f"|format(tx.amount) }}
+                            </span>
+                        </td>
+
+                        <!-- Date -->
+                        <td style="color:var(--text-secondary);
+                                   font-size:13px;">
+                            {{ tx.date }}
+                        </td>
+
+                        <!-- Status column -->
+<td style="min-width:150px; vertical-align:middle;">
+
+    {% if tx.status == 'completed'
+          or sw_status == 'completed' %}
+
+        <span class="badge badge-completed">
+            <i class="bi bi-check2 me-1"></i>
+            Completed
+        </span>
+
+    {% elif sw_status == 'approved' %}
+
+        <span class="badge badge-completed">
+            <i class="bi bi-check2-circle me-1"></i>
+            Approved
+        </span>
+        {% if tx_ref %}
+        <a href="{{ url_for('check_transaction_status',
+                             tx_ref=tx_ref) }}"
+           class="btn-primary"
+           style="display:block; margin-top:6px;
+                  padding:4px 10px; font-size:11px;
+                  text-align:center; text-decoration:none;">
+            Process Now
+        </a>
+        {% endif %}
+
+    {% elif sw_status == 'rejected'
+            or tx.status == 'rejected' %}
+
+        <span class="badge badge-debit">
+            <i class="bi bi-x-circle me-1"></i>
+            Rejected
+        </span>
+        {% set reason = sw.get('rejection_reason','')
+                        if sw else '' %}
+        {% if reason %}
+        <div style="font-size:11px; color:var(--danger);
+                    margin-top:4px; max-width:160px;
+                    line-height:1.4;">
+            {{ reason }}
+        </div>
+        {% endif %}
+
+    {% elif sw_status == 'document_requested'
+            or tx.status == 'document_requested' %}
+
+        <span class="badge"
+              style="background:rgba(37,99,235,0.1);
+                     color:var(--blue-light);
+                     border:1px solid
+                         rgba(37,99,235,0.2);
+                     padding:3px 10px;
+                     border-radius:20px;
+                     font-size:11px;
+                     font-weight:600;">
+            <i class="bi bi-file-earmark me-1"></i>
+            Doc Required
+        </span>
+
+    {% elif sw_status == 'document_uploaded'
+            or tx.status == 'document_uploaded' %}
+
+        <span class="badge"
+              style="background:rgba(5,150,105,0.08);
+                     color:var(--success);
+                     border:1px solid
+                         rgba(5,150,105,0.2);
+                     padding:3px 10px;
+                     border-radius:20px;
+                     font-size:11px;
+                     font-weight:600;">
+            <i class="bi bi-file-check me-1"></i>
+            Doc Uploaded
+        </span>
+
+    {% elif tx.status == 'under_review'
+            or sw_status == 'pending_review'
+            or sw_status == 'under_review' %}
+
+        <span class="badge badge-pending">
+            <i class="bi bi-hourglass-split me-1"></i>
+            Under Review
+        </span>
+        {% if tx_ref %}
+        <a href="{{ url_for('check_transaction_status',
+                             tx_ref=tx_ref) }}"
+           style="display:block; margin-top:5px;
+                  font-size:11px;
+                  color:var(--blue-light);
+                  text-decoration:none;
+                  font-weight:600;">
+            <i class="bi bi-arrow-clockwise me-1"></i>
+            Check Status
+        </a>
+        {% endif %}
+
+    {% else %}
+
+        <span class="badge badge-pending">
+            {{ (sw_status or tx.status)|
+               replace('_',' ')|capitalize }}
+        </span>
+
+    {% endif %}
+
+</td>
+
+<!-- Document Upload column -->
+<td style="min-width:220px; vertical-align:middle;">
+
+    {% set need_upload =
+        tx_ref and (
+            sw_status == 'document_requested'
+            or tx.status == 'document_requested'
+        ) and not (
+            sw.get('document_uploaded', False)
+            if sw else False
+        )
+    %}
+
+    {% set already_uploaded =
+        tx_ref and (
+            (sw.get('document_uploaded', False)
+             if sw else False)
+            or tx.status == 'document_uploaded'
+            or sw_status == 'document_uploaded'
+        )
+    %}
+
+    {% if need_upload %}
+
+        <form method="POST"
+              action="{{ url_for(
+                  'upload_transaction_document',
+                  tx_ref=tx_ref) }}"
+              enctype="multipart/form-data"
+              id="form-{{ loop.index }}">
+
+            <div style="display:flex;
+                        flex-direction:column;
+                        gap:8px;">
+
+                <label for="file-{{ loop.index }}"
+                       id="picker-{{ loop.index }}"
+                       style="display:flex;
+                              align-items:center;
+                              gap:8px;
+                              padding:9px 14px;
+                              background:rgba(37,99,235,0.08);
+                              color:var(--blue-light);
+                              border:1.5px solid
+                                  rgba(37,99,235,0.25);
+                              border-radius:8px;
+                              font-size:12px;
+                              font-weight:600;
+                              cursor:pointer;
+                              width:100%;">
+                    <i class="bi bi-folder2-open"
+                       style="font-size:15px;
+                              flex-shrink:0;"></i>
+                    <span id="fname-{{ loop.index }}">
+                        Upload Document
+                    </span>
+                </label>
+
+                <input type="file"
+                       id="file-{{ loop.index }}"
+                       name="document"
+                       accept=".pdf,.jpg,.jpeg,
+                               .png,.doc,.docx"
+                       required
+                       style="display:none;"
+                       onchange="onFileChosen(
+                           this, '{{ loop.index }}')">
+
+                <button type="submit"
+                        id="sendbtn-{{ loop.index }}"
+                        style="display:none;
+                               align-items:center;
+                               justify-content:center;
+                               gap:8px;
+                               padding:9px 14px;
+                               background:linear-gradient(
+                                   135deg,
+                                   var(--blue-light),
+                                   var(--blue));
+                               color:white;
+                               border:none;
+                               border-radius:8px;
+                               font-size:12px;
+                               font-weight:700;
+                               cursor:pointer;
+                               width:100%;">
+                    <i class="bi bi-send-fill"
+                       style="font-size:13px;"></i>
+                    Send to Admin
+                </button>
+
+            </div>
+        </form>
+
+    {% elif already_uploaded %}
+
+        <div style="display:flex;
+                    align-items:flex-start;
+                    gap:8px;
+                    font-size:12px;">
+            <i class="bi bi-file-check-fill"
+               style="font-size:20px;
+                      color:var(--success);
+                      flex-shrink:0;"></i>
+            <div>
+                <div style="font-weight:700;
+                            color:var(--success);
+                            margin-bottom:2px;">
+                    Document Sent ✓
+                </div>
+                <div style="color:var(--text-secondary);">
+                    Awaiting admin approval.
+                </div>
+            </div>
+        </div>
+
+    {% elif sw_status == 'approved'
+            or tx.status == 'completed' %}
+
+        <div style="font-size:12px;
+                    color:var(--success);
+                    font-weight:600;">
+            <i class="bi bi-check-circle-fill me-1"></i>
+            Transfer approved ✅
+        </div>
+
+    {% elif sw_status == 'rejected' %}
+
+        <div style="font-size:12px;
+                    color:var(--danger);
+                    font-weight:600;">
+            <i class="bi bi-x-circle-fill me-1"></i>
+            Transfer rejected
+        </div>
+
+    {% else %}
+
+        <span style="color:#9ca3af;
+                     font-size:14px;">—</span>
+
+    {% endif %}
+
+</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        {% else %}
+        <div style="text-align:center; padding:60px 20px;
+                    color:var(--text-secondary);">
+            <i class="bi bi-inbox"
+               style="font-size:40px; display:block;
+                      margin-bottom:14px;
+                      color:var(--gray-400);"></i>
+            No transactions yet
+        </div>
+        {% endif %}
+
+    </div>
+</div>
+</div>
+<script>
+    function onFileChosen(input, idx) {
+        var name = (input.files && input.files.length > 0)
+            ? input.files[0].name : 'Upload Document';
+        if (name.length > 22) {
+            name = name.substring(0, 19) + '...';
+        }
+        var label = document.getElementById('fname-' + idx);
+        if (label) label.textContent = name;
+    
+        var btn = document.getElementById('sendbtn-' + idx);
+        if (btn) btn.style.display = 'flex';
+    }
+    </script>
+</body>
+</html>
